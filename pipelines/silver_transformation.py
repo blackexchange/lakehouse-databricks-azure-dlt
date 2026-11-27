@@ -2,44 +2,49 @@ import dlt
 from pyspark.sql.functions import *
 
 # ==============================================================================
-# SILVER LAYER: Cleansed, Validated, and Enriched
+# SILVER LAYER: Data Quality Enforcement & Consumer Change Capture (CDC)
+# Domain: Goldenergy Electric Grid / Affinity
 # ==============================================================================
-# Applies Data Quality Expectations, schema enforcement, deduplication, and PII masking.
 
-valid_orders_rules = {
-    "valid_order_id": "order_id IS NOT NULL",
-    "positive_amount": "order_total > 0",
-    "valid_customer": "customer_id IS NOT NULL"
+# Data Quality Expectations: Discard corrupted meter readings and physical anomalies
+meter_quality_rules = {
+    "valid_meter_id": "meter_id IS NOT NULL",
+    "valid_voltage_range": "voltage_v BETWEEN 90.0 AND 260.0",
+    "valid_non_negative_power": "active_power_kw >= 0.0",
+    "valid_timestamp": "reading_time IS NOT NULL"
 }
 
 @dlt.table(
-    name="silver_orders_cleansed",
-    comment="Cleansed and deduplicated orders with DLT Data Quality expectations enforced",
+    name="silver_meter_readings_cleansed",
+    comment="Cleansed and deduplicated smart meter readings with strict electrical quality checks",
     table_properties={"quality": "silver"}
 )
-@dlt.expect_all_or_drop(valid_orders_rules)
-def silver_orders_cleansed():
+@dlt.expect_all_or_drop(meter_quality_rules)
+def silver_meter_readings_cleansed():
     return (
-        dlt.read_stream("bronze_orders_raw")
+        dlt.read_stream("bronze_meter_telemetry_raw")
         .select(
-            col("order_id").cast("string"),
-            col("customer_id").cast("string"),
-            col("order_status").cast("string"),
-            col("order_total").cast("double"),
-            to_timestamp(col("order_timestamp")).alias("order_timestamp"),
+            col("meter_id").cast("string"),
+            col("consumer_unit_id").cast("string"),
+            col("substation_id").cast("string"),
+            col("voltage_v").cast("double"),
+            col("current_a").cast("double"),
+            col("active_power_kw").cast("double"),
+            col("reactive_power_kvar").cast("double"),
+            to_timestamp(col("reading_time")).alias("reading_time"),
             col("_ingested_at")
         )
-        .dropDuplicates(["order_id"])
+        .dropDuplicates(["meter_id", "reading_time"])
     )
 
-# CDC: Merge changes (Slowly Changing Dimensions)
-dlt.create_streaming_table("silver_orders_scd")
+# CDC: Track changes in Consumer Units & Tariff plans (SCD Type 2)
+dlt.create_streaming_table("silver_consumer_unit_scd")
 
 dlt.apply_changes(
-    target="silver_orders_scd",
-    source="bronze_orders_raw",
-    keys=["order_id"],
-    sequence_by=col("order_timestamp"),
-    apply_as_deletes=expr("order_status = 'CANCELLED'"),
+    target="silver_consumer_unit_scd",
+    source="bronze_meter_telemetry_raw",
+    keys=["consumer_unit_id"],
+    sequence_by=col("reading_time"),
+    apply_as_deletes=expr("status = 'DECOMMISSIONED'"),
     stored_as_scd_type=2
 )

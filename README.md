@@ -1,54 +1,68 @@
-# Production Lakehouse Reference Architecture: Azure Databricks & Delta Live Tables (DLT)
+# Smart Grid & Energy Telemetry Lakehouse: Azure Databricks, DLT & Unity Catalog
 
 [![Databricks](https://img.shields.io/badge/Databricks-Lakehouse-red?logo=databricks)](https://databricks.com/)
-[![Azure](https://img.shields.io/badge/Azure-ADLS%20Gen2-blue?logo=microsoftazure)](https://azure.microsoft.com/)
+[![Azure](https://img.shields.io/badge/Azure-Event%20Hubs%20%26%20ADLS%20Gen2-blue?logo=microsoftazure)](https://azure.microsoft.com/)
 [![Delta Lake](https://img.shields.io/badge/Delta-Lake%203.0-00ADD8?logo=apache)](https://delta.io/)
 [![Unity Catalog](https://img.shields.io/badge/Governance-Unity%20Catalog-green)](https://docs.databricks.com/data-governance/unity-catalog/index.html)
 [![Data Quality](https://img.shields.io/badge/Data%20Quality-DLT%20Expectations-orange)](https://docs.databricks.com/delta-live-tables/expectations.html)
 
-A production-grade reference implementation demonstrating an enterprise Data Lakehouse on **Azure Databricks** following the **Medallion Architecture (Bronze -> Silver -> Gold)**, powered by **Delta Live Tables (DLT)**, **Unity Catalog Governance**, and automated **Data Quality Expectations**.
+A production-grade reference architecture tailored for the **Energy & Utilities Sector (Goldenergy ecosystem / Affinity)**, demonstrating an end-to-end Lakehouse on **Azure Databricks** processing IoT smart meter telemetry, dynamic billing reconciliation, and regulatory compliance.
 
 ---
 
-## Architecture Overview
+## Business & Domain Context
 
-```
- [Raw Ingestion]               [Curated & Cleansed]              [Business Analytics]
- ADLS Gen2 (Parquet/JSON)      Deduplication, PII Masking       Dimensional Modeling (Star)
-             │                             │                              │
-             ▼                             ▼                              ▼
-    ┌─────────────────┐           ┌─────────────────┐           ┌─────────────────┐
-    │  BRONZE LAYER   │  ──────>  │  SILVER LAYER   │  ──────>  │   GOLD LAYER    │
-    │  Raw / Append   │           │ Cleansed / Enr. │           │  Fact & Dims    │
-    └─────────────────┘           └─────────────────┘           └─────────────────┘
-             ▲                             ▲                              ▲
-             └─────────────────────────────┴──────────────────────────────┘
-                                           │
-                     ┌──────────────────────────────────────────┐
-                     │         UNITY CATALOG GOVERNANCE         │
-                     │  - Fine-grained Access Control (RBAC)    │
-                     │  - Automated Column-level Lineage        │
-                     │  - Audit Logging & Centralized Discovery │
-                     └──────────────────────────────────────────┘
-```
+Electric utilities manage massive daily telemetry streams alongside complex billing rules:
+- **Smart Meter Telemetry (IoT):** Real-time active/reactive power measurements (kW, kWh, voltage, current).
+- **Tariff Reconciliation & Dynamic Pricing:** Matching hourly consumption with regulatory energy spot prices and bilateral supply contracts.
+- **Data Quality Challenges:** Faulty meters transmitting negative values, voltage spikes, and duplicate packets over cellular networks.
 
 ---
 
-## Key Features Implemented
+## Architectural Flow (Medallion Pattern)
 
-1. **Delta Live Tables (DLT) Declarative Pipelines:**
-   - **Bronze:** Scalable streaming ingestion via Auto Loader (`cloudFiles`) into raw Delta tables.
-   - **Silver:** CDC & upserts (`dlt.apply_changes`), deduplication, and schema validation.
-   - **Gold:** Curated dimensional aggregates modeled for Power BI and executive analytics.
-2. **Built-in Data Quality (DLT Expectations):**
-   - `@dlt.expect_or_drop`: Drops malformed records with invalid primary keys.
-   - `@dlt.expect_or_fail`: Halts the pipeline on critical regulatory compliance or financial violations.
-3. **Enterprise Governance with Unity Catalog:**
-   - Three-level namespace: `catalog.schema.table` (`lakehouse_prod.curated.fact_sales`).
-   - Automated lineage tracking and RBAC permissions (`GRANT SELECT`, `GRANT USAGE`).
-4. **DataOps, CI/CD & Workflows:**
-   - Multi-task job definitions using **Databricks Workflows** with automated failure alerts.
-   - Modular Python code organized for Git Folders / Repos.
+```
+[Smart Meters / IoT Subgrid]
+             │
+             ▼ Streaming Ingestion (Azure Event Hubs / Kafka)
+    ┌────────────────────────────────────────────────────────┐
+    │ 🟤 BRONZE LAYER (Raw Telemetry Append)                 │
+    │ - Tabela: bronze_meter_telemetry_raw                   │
+    │ - Ingestão: Auto Loader (cloudFiles) over ADLS Gen2    │
+    │ - Preserves raw telemetry JSON + arrival metadata      │
+    └────────────────────────────────────────────────────────┘
+             │
+             ▼ Delta Live Tables (DLT) Streaming + Quality Expectations
+    ┌────────────────────────────────────────────────────────┐
+    │ ⚪ SILVER LAYER (Validated & Enriched Telemetry)       │
+    │ - Tabela: silver_meter_readings_cleansed               │
+    │ - Quality Expectations (@dlt.expect_all_or_drop):     │
+    │     * meter_id IS NOT NULL                             │
+    │     * voltage_v BETWEEN 90 AND 260                     │
+    │     * active_power_kwh >= 0                            │
+    │ - CDC via dlt.apply_changes (SCD Type 2):              │
+    │     * Tracks customer contract changes and tariffs     │
+    └────────────────────────────────────────────────────────┘
+             │
+             ▼ Business Modeling (Star Schema & Billing Aggregations)
+    ┌────────────────────────────────────────────────────────┐
+    │ 🟡 GOLD LAYER (Billing & Grid Analytics)               │
+    │ - Star Schema Dimensional Model:                       │
+    │     * fact_hourly_energy_consumption                   │
+    │     * dim_consumer_unit / dim_substation               │
+    │ - Use cases: Power BI dashboards, CCEE settlement,     │
+    │   loss detection ML models, and customer billing       │
+    └────────────────────────────────────────────────────────┘
+             ▲
+             │
+ ┌──────────────────────────────────────────────────────────┐
+ │ 🛡️ UNITY CATALOG ENTERPRISE GOVERNANCE                   │
+ │ - Namespace: goldenergy_prod.silver / goldenergy_prod.gold│
+ │ - Automated column-level lineage (Substation -> Billing) │
+ │ - Column masking for sensitive PII (Consumer Tax ID)     │
+ │ - Fine-grained Role-Based Access Control (RBAC)          │
+ └──────────────────────────────────────────────────────────┘
+```
 
 ---
 
@@ -56,32 +70,25 @@ A production-grade reference implementation demonstrating an enterprise Data Lak
 
 ```
 ├── pipelines/
-│   ├── bronze_ingestion.py      # DLT Auto Loader ingestion
-│   ├── silver_transformation.py # Cleansing, validations & CDC
-│   └── gold_aggregations.py     # Business metrics & star schema
+│   ├── bronze_smart_meter_ingestion.py # DLT Auto Loader streaming from ADLS
+│   ├── silver_meter_cleansing.py       # DLT Quality expectations & CDC (SCD 2)
+│   └── gold_energy_billing.py          # Hourly aggregations & Star Schema
 ├── governance/
-│   └── unity_catalog_setup.sql  # Catalogs, schemas, and RBAC policies
-├── quality/
-│   └── expectations_rules.json  # Data quality rules dictionary
+│   └── unity_catalog_energy_setup.sql  # 3-level namespace, RBAC & PII masking
 ├── workflows/
-│   └── multi_task_workflow.json # Databricks Workflow orchestrator definition
+│   └── energy_lakehouse_workflow.json  # Multi-task Databricks Workflow
 └── README.md
 ```
 
 ---
 
-## Quickstart & Deployment
+## Quickstart
 
-1. **Clone to Databricks Workspace:**
+1. **Import into Databricks Repos / Git Folders:**
    ```bash
-   # Add this repository into Databricks Repos / Git Folders
    https://github.com/blackexchange/lakehouse-databricks-azure-dlt
    ```
-
-2. **Create a Delta Live Tables Pipeline:**
-   - In Databricks Workspace, navigate to **Delta Live Tables** -> **Create Pipeline**.
-   - Target catalog: `lakehouse_prod`, Target schema: `silver`.
-   - Source code: select `pipelines/silver_transformation.py` and `pipelines/gold_aggregations.py`.
-
-3. **Run Governance Setup:**
-   - Execute `governance/unity_catalog_setup.sql` in a Databricks SQL Warehouse to apply security roles and column tags.
+2. **Execute Unity Catalog Setup:**
+   Run `governance/unity_catalog_energy_setup.sql` in a Databricks SQL Warehouse.
+3. **Deploy the Delta Live Tables Pipeline:**
+   Target catalog: `goldenergy_prod`, Target schema: `silver`. Source files: `pipelines/`.

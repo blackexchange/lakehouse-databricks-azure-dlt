@@ -3,21 +3,22 @@ from pyspark.sql.functions import *
 from pyspark.sql.types import *
 
 # ==============================================================================
-# BRONZE LAYER: Raw Data Ingestion with Auto Loader
+# BRONZE LAYER: IoT Smart Meter Telemetry Ingestion (Auto Loader)
+# Domain: Goldenergy Electric Grid / Affinity
 # ==============================================================================
-# Ingests raw JSON/Parquet telemetry and transactional files incrementally from ADLS Gen2.
+# Ingests high-frequency smart meter JSON telemetry arriving from Azure Event Hubs / ADLS Gen2.
 
 @dlt.table(
-    name="bronze_orders_raw",
-    comment="Raw streaming orders ingested incrementally from Azure Data Lake Storage (ADLS Gen2)",
+    name="bronze_meter_telemetry_raw",
+    comment="Raw streaming telemetry from smart meters ingested incrementally via Auto Loader",
     table_properties={"quality": "bronze"}
 )
-def bronze_orders_raw():
-    source_path = "abfss://raw@datalakehouseprod.dfs.core.windows.net/orders/"
+def bronze_meter_telemetry_raw():
+    source_path = "abfss://telemetry-raw@goldenergyadls.dfs.core.windows.net/smart-meters/"
     return (
         spark.readStream.format("cloudFiles")
         .option("cloudFiles.format", "json")
-        .option("cloudFiles.schemaLocation", "abfss://checkpoints@datalakehouseprod.dfs.core.windows.net/schema/orders")
+        .option("cloudFiles.schemaLocation", "abfss://checkpoints@goldenergyadls.dfs.core.windows.net/schema/meters")
         .option("cloudFiles.inferColumnTypes", "true")
         .load(source_path)
         .withColumn("_ingested_at", current_timestamp())

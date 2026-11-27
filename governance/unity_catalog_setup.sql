@@ -1,31 +1,37 @@
 -- =============================================================================
 -- UNITY CATALOG ENTERPRISE GOVERNANCE SETUP
--- 3-Level Namespace: catalog.schema.table
+-- Domain: Goldenergy Electric Grid Ecosystem (Affinity)
+-- 3-Level Namespace: goldenergy_prod.schema.table
 -- =============================================================================
 
 -- 1. Create Catalogs
-CREATE CATALOG IF NOT EXISTS lakehouse_prod
-  COMMENT 'Production Enterprise Lakehouse on Azure Databricks';
+CREATE CATALOG IF NOT EXISTS goldenergy_prod
+  COMMENT 'Production Enterprise Lakehouse for Goldenergy Grid & Billing Systems';
 
--- 2. Create Schemas / Databases
-CREATE SCHEMA IF NOT EXISTS lakehouse_prod.bronze
-  COMMENT 'Raw unstructured & structured streaming ingestion layer';
+-- 2. Create Medallion Schemas
+CREATE SCHEMA IF NOT EXISTS goldenergy_prod.bronze
+  COMMENT 'Raw IoT smart meter readings and continuous event telemetry';
 
-CREATE SCHEMA IF NOT EXISTS lakehouse_prod.silver
-  COMMENT 'Enriched, deduplicated, and validated data layer';
+CREATE SCHEMA IF NOT EXISTS goldenergy_prod.silver
+  COMMENT 'Cleansed, validated electrical measurements and SCD2 consumer contracts';
 
-CREATE SCHEMA IF NOT EXISTS lakehouse_prod.gold
-  COMMENT 'Curated business-ready dimensional models for Power BI';
+CREATE SCHEMA IF NOT EXISTS goldenergy_prod.gold
+  COMMENT 'Curated dimensional models for Power BI, CCEE settlement, and regulatory reporting';
 
--- 3. Access Control (RBAC Policies)
--- Data Engineers Squad (Full pipeline control)
-GRANT USAGE, CREATE ON CATALOG lakehouse_prod TO `data_engineers`;
-GRANT ALL PRIVILEGES ON SCHEMA lakehouse_prod.silver TO `data_engineers`;
+-- 3. Fine-grained Access Control (RBAC Policies)
+-- Data Engineering Squad (Pipeline execution and DDL)
+GRANT USAGE, CREATE ON CATALOG goldenergy_prod TO `data_engineers`;
+GRANT ALL PRIVILEGES ON SCHEMA goldenergy_prod.silver TO `data_engineers`;
 
--- Analytics & Data Scientists (Read-only on Gold & Silver)
-GRANT USAGE ON CATALOG lakehouse_prod TO `analytics_readers`;
-GRANT USAGE, SELECT ON SCHEMA lakehouse_prod.gold TO `analytics_readers`;
+-- Energy Trading, Billing & Analytics Squads (Read-only on Gold)
+GRANT USAGE ON CATALOG goldenergy_prod TO `energy_traders_and_analysts`;
+GRANT USAGE, SELECT ON SCHEMA goldenergy_prod.gold TO `energy_traders_and_analysts`;
 
--- 4. Tagging & Data Classification (Auditing & Compliance)
-ALTER TABLE lakehouse_prod.silver.silver_orders_cleansed
-  SET TAGS ('tier' = 'silver', 'confidentiality' = 'internal', 'data_quality_enforced' = 'true');
+-- 4. Regulatory Audit Tags & Compliance (ANEEL / CCEE / LGPD)
+ALTER TABLE goldenergy_prod.silver.silver_meter_readings_cleansed
+  SET TAGS (
+    'sector' = 'energy_utilities',
+    'entity' = 'smart_meter_telemetry',
+    'data_quality' = 'dlt_expectations_enforced',
+    'compliance' = 'regulatory_aneel_audited'
+  );
